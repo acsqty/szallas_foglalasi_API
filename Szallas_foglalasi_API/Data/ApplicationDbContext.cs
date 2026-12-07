@@ -15,6 +15,9 @@ public class ApplicationDbContext : DbContext
     public DbSet<Room> Rooms { get; set; }
     public DbSet<Guest> Guests { get; set; }
 
+    public DbSet<Booking> Bookings { get; set; }
+    public DbSet<Review> Reviews { get; set; }
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         base.OnModelCreating(modelBuilder);
@@ -36,5 +39,25 @@ public class ApplicationDbContext : DbContext
             .WithMany(rt => rt.Rooms)
             .HasForeignKey(r => r.RoomTypeId)
             .OnDelete(DeleteBehavior.Restrict);
+
+        modelBuilder.Entity<Booking>()
+    .HasOne(b => b.Guest)
+    .WithMany()
+    .HasForeignKey(b => b.GuestId)
+    .OnDelete(DeleteBehavior.Restrict);
+
+        modelBuilder.Entity<Booking>()
+            .HasOne(b => b.Room)
+            .WithMany()
+            .HasForeignKey(b => b.RoomId)
+            .OnDelete(DeleteBehavior.Restrict);
+
+        modelBuilder.Entity<Review>()
+    .HasOne(r => r.Booking)
+    .WithOne()
+    .HasForeignKey<Review>(r => r.BookingId)
+    .OnDelete(DeleteBehavior.Restrict);
+
+       
     }
 }
