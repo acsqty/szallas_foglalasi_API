@@ -17,6 +17,129 @@ namespace Szallas_foglalasi_API.Controllers
             _context = context;
         }
 
+        [HttpGet]
+        public async Task<ActionResult<BookingListResponseDto>> GetBookings(
+    int? guestId,
+    string? status,
+    DateTime? fromDate,
+    DateTime? toDate,
+    int page = 1,
+    int pageSize = 10)
+        {
+            if (page < 1 || pageSize < 1 || pageSize > 100)
+            {
+                return BadRequest("Érvénytelen lapozási paraméterek.");
+            }
+
+            if (fromDate.HasValue && toDate.HasValue &&
+                fromDate.Value.Date > toDate.Value.Date)
+            {
+                return BadRequest("A kezdő dátum nem lehet későbbi a záró dátumnál.");
+            }
+
+            var query = _context.Bookings.AsQueryable();
+
+            if (guestId.HasValue)
+            {
+                query = query.Where(b => b.GuestId == guestId.Value);
+            }
+
+            if (!string.IsNullOrWhiteSpace(status))
+            {
+                query = query.Where(b => b.Status.Trim().ToLower() == status.Trim().ToLower());
+            }
+
+            if (fromDate.HasValue)
+            {
+                query = query.Where(b => b.CheckIn >= fromDate.Value.Date);
+            }
+
+            if (toDate.HasValue)
+            {
+                query = query.Where(b => b.CheckIn <= toDate.Value.Date);
+            }
+
+            int totalCount = await query.CountAsync();
+
+            var bookings = await query
+                .OrderByDescending(b => b.CreatedAt)
+                .Skip((page - 1) * pageSize)
+                .Take(pageSize)
+                .Select(b => new BookingResponseDto
+                {
+                    Id = b.Id,
+                    GuestId = b.GuestId,
+                    RoomId = b.RoomId,
+                    CheckIn = b.CheckIn,
+                    CheckOut = b.CheckOut,
+                    NumberOfGuests = b.NumberOfGuests,
+                    Status = b.Status,
+                    TotalPrice = b.TotalPrice,
+                    CreatedAt = b.CreatedAt
+                })
+                .ToListAsync();
+
+            return Ok(new BookingListResponseDto
+            {
+                TotalCount = totalCount,
+                Page = page,
+                PageSize = pageSize,
+                Bookings = bookings
+            });
+        }
+
+        [HttpPut("{id}/status")]
+        public async Task<IActionResult> UpdateBookingStatus(
+    int id, BookingStatusUpdateDto dto)
+        {
+            var booking = await _context.Bookings.FindAsync(id);
+
+            if (booking == null)
+            {
+                return NotFound("A foglalás nem található.");
+            }
+
+            string currentStatus = booking.Status;
+            string newStatus = dto.Status;
+
+            bool isValidTransition = currentStatus switch
+            {
+                "Függő" => newStatus == "Megerősített" ||
+                           newStatus == "Lemondott",
+
+                "Megerősített" => newStatus == "Bejelentkezett" ||
+                                  newStatus == "Lemondott",
+
+                "Bejelentkezett" => newStatus == "Kijelentkezett",
+
+                _ => false
+            };
+
+            if (!isValidTransition)
+            {
+                return BadRequest(
+                    $"Érvénytelen állapotátmenet: {currentStatus} -> {newStatus}.");
+            }
+
+            if (newStatus == "Lemondott" &&
+                DateTime.UtcNow.Date >= booking.CheckIn.Date)
+            {
+                return BadRequest(
+                    "A foglalás lemondása csak az érkezés napja előtt lehetséges.");
+            }
+
+            booking.Status = newStatus;
+
+            await _context.SaveChangesAsync();
+
+            return Ok(new
+            {
+                Message = "A foglalás állapota sikeresen módosult.",
+                booking.Id,
+                booking.Status
+            });
+        }
+
         [HttpPost]
         public async Task<ActionResult<BookingResponseDto>> CreateBooking(BookingCreateDto dto)
         {
