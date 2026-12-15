@@ -19,12 +19,14 @@ namespace Szallas_foglalasi_API.Controllers
 
         [HttpGet]
         public async Task<ActionResult<BookingListResponseDto>> GetBookings(
-    int? guestId,
-    string? status,
-    DateTime? fromDate,
-    DateTime? toDate,
-    int page = 1,
-    int pageSize = 10)
+        int? guestId,
+        string? status,
+        DateTime? fromDate,
+        DateTime? toDate,
+        int page = 1,
+        int pageSize = 10,
+        string? sortBy = "createdAt",
+        string? sortDirection = "desc")
         {
             if (page < 1 || pageSize < 1 || pageSize > 100)
             {
@@ -61,8 +63,30 @@ namespace Szallas_foglalasi_API.Controllers
 
             int totalCount = await query.CountAsync();
 
+            bool descending = sortDirection?.ToLower() != "asc";
+
+            query = (sortBy?.ToLower()) switch
+            {
+                "checkin" => descending
+                    ? query.OrderByDescending(b => b.CheckIn)
+                    : query.OrderBy(b => b.CheckIn),
+
+                "checkout" => descending
+                    ? query.OrderByDescending(b => b.CheckOut)
+                    : query.OrderBy(b => b.CheckOut),
+
+                "totalprice" => descending
+                ? query.OrderByDescending(b => (double)b.TotalPrice)
+                : query.OrderBy(b => (double)b.TotalPrice),
+
+                "createdat" or null or "" => descending
+                    ? query.OrderByDescending(b => b.CreatedAt)
+                    : query.OrderBy(b => b.CreatedAt),
+
+                _ => query.OrderByDescending(b => b.CreatedAt)
+            };
+
             var bookings = await query
-                .OrderByDescending(b => b.CreatedAt)
                 .Skip((page - 1) * pageSize)
                 .Take(pageSize)
                 .Select(b => new BookingResponseDto
@@ -85,6 +109,7 @@ namespace Szallas_foglalasi_API.Controllers
                 Page = page,
                 PageSize = pageSize,
                 Bookings = bookings
+
             });
         }
 
@@ -140,7 +165,122 @@ namespace Szallas_foglalasi_API.Controllers
             });
         }
 
+        
+
+
+        [HttpPut("{id}")]
+        public async Task<ActionResult<BookingResponseDto>> UpdateBooking(
+    int id, BookingUpdateDto dto)
+        {
+            if (dto.CheckOut.Date <= dto.CheckIn.Date)
+            {
+                return BadRequest("A távozás dátumának későbbinek kell lennie az érkezés dátumánál.");
+            }
+
+            var booking = await _context.Bookings.FindAsync(id);
+
+            if (booking == null)
+            {
+                return NotFound("A foglalás nem található.");
+            }
+
+            if (booking.Status == "Bejelentkezett" ||
+                booking.Status == "Kijelentkezett" ||
+                booking.Status == "Lemondott")
+            {
+                return BadRequest("Ez a foglalás már nem módosítható.");
+            }
+
+            var guest = await _context.Guests.FindAsync(dto.GuestId);
+
+            if (guest == null)
+            {
+                return NotFound("A megadott vendég nem található.");
+            }
+
+            var room = await _context.Rooms
+                .Include(r => r.RoomType)
+                .FirstOrDefaultAsync(r => r.Id == dto.RoomId);
+
+            if (room == null)
+            {
+                return NotFound("A megadott szoba nem található.");
+            }
+
+            if (!room.IsActive)
+            {
+                return BadRequest("Ez a szoba jelenleg nem foglalható.");
+            }
+
+            if (dto.NumberOfGuests > room.RoomType.Capacity)
+            {
+                return BadRequest("A vendégek száma meghaladja a szoba kapacitását.");
+            }
+
+            bool hasConflict = await _context.Bookings.AnyAsync(b =>
+                b.Id != id &&
+                b.RoomId == dto.RoomId &&
+                b.Status != "Lemondott" &&
+                b.CheckIn < dto.CheckOut.Date &&
+                b.CheckOut > dto.CheckIn.Date);
+
+            if (hasConflict)
+            {
+                return Conflict("A szoba a megadott időszakban már foglalt.");
+            }
+
+            int nights = (dto.CheckOut.Date - dto.CheckIn.Date).Days;
+            decimal totalPrice = nights * room.RoomType.PricePerNight;
+
+            booking.GuestId = dto.GuestId;
+            booking.RoomId = dto.RoomId;
+            booking.CheckIn = dto.CheckIn.Date;
+            booking.CheckOut = dto.CheckOut.Date;
+            booking.NumberOfGuests = dto.NumberOfGuests;
+            booking.TotalPrice = totalPrice;
+
+            await _context.SaveChangesAsync();
+
+            var response = new BookingResponseDto
+            {
+                Id = booking.Id,
+                GuestId = booking.GuestId,
+                RoomId = booking.RoomId,
+                CheckIn = booking.CheckIn,
+                CheckOut = booking.CheckOut,
+                NumberOfGuests = booking.NumberOfGuests,
+                Status = booking.Status,
+                TotalPrice = booking.TotalPrice,
+                CreatedAt = booking.CreatedAt
+            };
+
+            return Ok(response);
+        }
+
+        [HttpDelete("{id}")]
+        public async Task<IActionResult> DeleteBooking(int id)
+        {
+            var booking = await _context.Bookings
+                .Include(b => b.Review)
+                .FirstOrDefaultAsync(b => b.Id == id);
+
+            if (booking == null)
+                return NotFound("A foglalás nem található.");
+
+            if (booking.Review != null)
+                return Conflict("Értékeléssel rendelkező foglalás nem törölhető.");
+
+            if (booking.Status != "Függő" && booking.Status != "Lemondott")
+                return BadRequest("Csak függő vagy lemondott foglalás törölhető.");
+
+            _context.Bookings.Remove(booking);
+            await _context.SaveChangesAsync();
+
+            return NoContent();
+        }
+
         [HttpPost]
+
         public async Task<ActionResult<BookingResponseDto>> CreateBooking(BookingCreateDto dto)
         {
             if (dto.CheckOut.Date <= dto.CheckIn.Date)

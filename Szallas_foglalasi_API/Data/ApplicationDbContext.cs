@@ -47,17 +47,18 @@ public class ApplicationDbContext : DbContext
     .OnDelete(DeleteBehavior.Restrict);
 
         modelBuilder.Entity<Booking>()
-            .HasOne(b => b.Room)
-            .WithMany()
-            .HasForeignKey(b => b.RoomId)
-            .OnDelete(DeleteBehavior.Restrict);
+    .HasOne(b => b.Room)
+    .WithMany(r => r.Bookings)
+    .HasForeignKey(b => b.RoomId)
+    .OnDelete(DeleteBehavior.Restrict);
+
 
         modelBuilder.Entity<Review>()
     .HasOne(r => r.Booking)
-    .WithOne()
+    .WithOne(b => b.Review)
     .HasForeignKey<Review>(r => r.BookingId)
     .OnDelete(DeleteBehavior.Restrict);
 
-       
+
     }
 }

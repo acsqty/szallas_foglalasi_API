@@ -1,4 +1,5 @@
-﻿using Microsoft.EntityFrameworkCore;
+﻿
+using Microsoft.EntityFrameworkCore;
 using Szallas_foglalasi_API.Models;
 
 namespace Szallas_foglalasi_API.Data
@@ -94,6 +95,166 @@ namespace Szallas_foglalasi_API.Data
                         RegisteredAt = DateTime.UtcNow
                     }
                 );
+
+                await context.SaveChangesAsync();
+            }
+
+            // Foglalások
+            var bookingSeeds = new[]
+            {
+                new
+                {
+                    GuestEmail = "anna@example.com",
+                    RoomNumber = 102,
+                    CheckIn = new DateTime(2027, 1, 20),
+                    CheckOut = new DateTime(2027, 1, 22),
+                    NumberOfGuests = 2,
+                    Status = "Függő"
+                },
+                new
+                {
+                    GuestEmail = "gabor@example.com",
+                    RoomNumber = 103,
+                    CheckIn = new DateTime(2027, 1, 21),
+                    CheckOut = new DateTime(2027, 1, 24),
+                    NumberOfGuests = 2,
+                    Status = "Megerősített"
+                },
+                new
+                {
+                    GuestEmail = "eszter@example.com",
+                    RoomNumber = 104,
+                    CheckIn = new DateTime(2027, 1, 25),
+                    CheckOut = new DateTime(2027, 1, 28),
+                    NumberOfGuests = 1,
+                    Status = "Megerősített"
+                },
+                new
+                {
+                    GuestEmail = "balazs@example.com",
+                    RoomNumber = 201,
+                    CheckIn = new DateTime(2026, 12, 14),
+                    CheckOut = new DateTime(2026, 12, 17),
+                    NumberOfGuests = 3,
+                    Status = "Bejelentkezett"
+                },
+                new
+                {
+                    GuestEmail = "peter@example.com",
+                    RoomNumber = 202,
+                    CheckIn = new DateTime(2026, 12, 14),
+                    CheckOut = new DateTime(2026, 12, 18),
+                    NumberOfGuests = 4,
+                    Status = "Bejelentkezett"
+                },
+                new
+                {
+                    GuestEmail = "anna@example.com",
+                    RoomNumber = 203,
+                    CheckIn = new DateTime(2026, 11, 1),
+                    CheckOut = new DateTime(2026, 11, 4),
+                    NumberOfGuests = 2,
+                    Status = "Kijelentkezett"
+                },
+                new
+                {
+                    GuestEmail = "gabor@example.com",
+                    RoomNumber = 204,
+                    CheckIn = new DateTime(2026, 10, 10),
+                    CheckOut = new DateTime(2026, 10, 12),
+                    NumberOfGuests = 2,
+                    Status = "Kijelentkezett"
+                },
+                new
+                {
+                    GuestEmail = "eszter@example.com",
+                    RoomNumber = 101,
+                    CheckIn = new DateTime(2027, 2, 1),
+                    CheckOut = new DateTime(2027, 2, 4),
+                    NumberOfGuests = 1,
+                    Status = "Lemondott"
+                },
+                new
+                {
+                    GuestEmail = "balazs@example.com",
+                    RoomNumber = 102,
+                    CheckIn = new DateTime(2027, 3, 1),
+                    CheckOut = new DateTime(2027, 3, 3),
+                    NumberOfGuests = 2,
+                    Status = "Lemondott"
+                }
+            };
+
+            foreach (var seed in bookingSeeds)
+            {
+                bool alreadyExists = await context.Bookings.AnyAsync(b =>
+                    b.Guest.Email == seed.GuestEmail &&
+                    b.Room.Number == seed.RoomNumber &&
+                    b.CheckIn == seed.CheckIn);
+
+                if (alreadyExists)
+                    continue;
+
+                var guest = await context.Guests
+                    .FirstAsync(g => g.Email == seed.GuestEmail);
+
+                var room = await context.Rooms
+                    .Include(r => r.RoomType)
+                    .FirstAsync(r => r.Number == seed.RoomNumber);
+
+                int nights = (seed.CheckOut - seed.CheckIn).Days;
+
+                var booking = new Booking
+                {
+                    GuestId = guest.Id,
+                    RoomId = room.Id,
+                    CheckIn = seed.CheckIn,
+                    CheckOut = seed.CheckOut,
+                    NumberOfGuests = seed.NumberOfGuests,
+                    Status = seed.Status,
+                    TotalPrice = nights * room.RoomType.PricePerNight,
+                    CreatedAt = DateTime.UtcNow
+                };
+
+                context.Bookings.Add(booking);
+            }
+
+            await context.SaveChangesAsync();
+
+            // Értékelések
+            var completedBookings = await context.Bookings
+                .Where(b => b.Status == "Kijelentkezett")
+                .OrderBy(b => b.Id)
+                .ToListAsync();
+
+            if (completedBookings.Count >= 2)
+            {
+                var firstBooking = completedBookings[0];
+                var secondBooking = completedBookings[1];
+
+                if (!await context.Reviews.AnyAsync(r =>
+                    r.BookingId == firstBooking.Id))
+                {
+                    context.Reviews.Add(new Review
+                    {
+                        BookingId = firstBooking.Id,
+                        Rating = 5,
+                        Comment = "Nagyon elégedettek voltunk a szállással.",
+                        CreatedAt = DateTime.UtcNow
+                    });
+                }
+
+                if (!await context.Reviews.AnyAsync(r =>
+                    r.BookingId == secondBooking.Id))
+                {
+                    context.Reviews.Add(new Review
+                    {
+                        BookingId = secondBooking.Id,
+                        Rating = 4,
+                        Comment = "Kényelmes szoba, kedves kiszolgálás.",
+                        CreatedAt = DateTime.UtcNow
+                    });
+                }
 
                 await context.SaveChangesAsync();
             }

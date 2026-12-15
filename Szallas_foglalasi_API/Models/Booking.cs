@@ -37,5 +37,6 @@ namespace Szallas_foglalasi_API.Models
 
         [Required]
         public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+        public Review? Review { get; set; }
     }
 }
