@@ -182,6 +182,16 @@ namespace Szallas_foglalasi_API.Data
                     CheckOut = new DateTime(2027, 3, 3),
                     NumberOfGuests = 2,
                     Status = "Lemondott"
+                },
+
+                new
+                {
+                    GuestEmail = "peter@example.com",
+                    RoomNumber = 103,
+                    CheckIn = new DateTime(2027, 4, 10),
+                    CheckOut = new DateTime(2027, 4, 13),
+                    NumberOfGuests = 2,
+                    Status = "Függő"
                 }
             };
 
