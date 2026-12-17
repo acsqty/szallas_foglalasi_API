@@ -20,5 +20,6 @@ namespace Szallas_foglalasi_API.Models
 
         [Required]
         public bool IsActive { get; set; } = true;
+        public ICollection<Booking> Bookings { get; set; } = new List<Booking>();
     }
 }
